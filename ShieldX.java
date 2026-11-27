@@ -1,18 +1,23 @@
+import javax.sound.sampled.*;
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
+import java.awt.datatransfer.StringSelection;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.geom.RoundRectangle2D;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class ShieldX extends JFrame {
 
-    // Динамические цвета (меняются при выборе темы в Настройках)
+    // Динамические цвета интерфейса (меняются в Настройках)
     public static Color BG_MAIN = new Color(56, 56, 58);
     public static Color SIDEBAR_BG = new Color(36, 36, 38);
     public static Color ITEM_BG = new Color(46, 46, 48);
@@ -23,24 +28,58 @@ public class ShieldX extends JFrame {
     public static Color TEXT_GRAY = new Color(180, 180, 185);
     public static Color BORDER_COLOR = new Color(85, 85, 90);
 
+    // Глобальный переключатель звука "Пиньк"
+    public static boolean soundEnabled = true;
+
     private CardLayout rightCardLayout;
     private JPanel rightContentPanel;
     private Point initialClick;
     private final List<SmoothPillButton> navButtons = new ArrayList<>();
 
-    // Общие состояния для взаимодействия вкладок
+    // Общие состояния вкладок
     private boolean uavProtectionEnabled = false;
     private boolean vpnActive = false;
     private JLabel uavTopBanner;
 
+    // Встроенный синтезатор звонкого звука "Пиньк"
+    public static void playPinkSound() {
+        if (!soundEnabled) return;
+        new Thread(() -> {
+            try {
+                float sampleRate = 44100f;
+                int durationMs = 110;
+                int samples = (int) (sampleRate * durationMs / 1000);
+                byte[] buffer = new byte[samples * 2];
+
+                for (int i = 0; i < samples; i++) {
+                    double t = i / sampleRate;
+                    double envelope = Math.exp(-t * 32.0);
+                    double wave = (Math.sin(2.0 * Math.PI * 1320.0 * t) * 0.65
+                                 + Math.sin(2.0 * Math.PI * 1980.0 * t) * 0.35) * envelope;
+                    short val = (short) (wave * 18000);
+                    buffer[i * 2] = (byte) (val & 0xFF);
+                    buffer[i * 2 + 1] = (byte) ((val >> 8) & 0xFF);
+                }
+
+                AudioFormat format = new AudioFormat(sampleRate, 16, 1, true, false);
+                try (SourceDataLine line = AudioSystem.getSourceDataLine(format)) {
+                    line.open(format);
+                    line.start();
+                    line.write(buffer, 0, buffer.length);
+                    line.drain();
+                }
+            } catch (Exception ignored) {
+            }
+        }).start();
+    }
+
     public ShieldX() {
-        setTitle("ShieldX");
-        setSize(700, 640);
+        setTitle("ShieldX VPN");
+        setSize(710, 650);
         setUndecorated(true);
         setLocationRelativeTo(null);
         setBackground(new Color(0, 0, 0, 0));
 
-        // Главный корпус окна
         JPanel root = new JPanel(new BorderLayout(16, 0)) {
             @Override
             protected void paintComponent(Graphics g) {
@@ -57,7 +96,6 @@ public class ShieldX extends JFrame {
         root.setBorder(new EmptyBorder(14, 14, 14, 14));
         setContentPane(root);
 
-        // Перетаскивание окна за пустое место
         root.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -86,8 +124,8 @@ public class ShieldX extends JFrame {
         root.add(rightContentPanel, BorderLayout.CENTER);
     }
 
-    // Применение выбранной темы ко всему приложению
     public void applyTheme(String themeName) {
+        playPinkSound();
         if ("PURPLE".equals(themeName)) {
             BG_MAIN = new Color(34, 24, 52);
             SIDEBAR_BG = new Color(22, 15, 36);
@@ -136,18 +174,18 @@ public class ShieldX extends JFrame {
         }
     }
 
-    // Левая панель навигации
     private JPanel createLeftSidebar() {
         RoundedPanel sidebar = new RoundedPanel(18, () -> SIDEBAR_BG, () -> BORDER_COLOR);
-        sidebar.setPreferredSize(new Dimension(210, 0));
+        sidebar.setPreferredSize(new Dimension(215, 0));
         sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
         sidebar.setBorder(new EmptyBorder(16, 14, 16, 14));
 
+        // Верхняя плашка SHIELDX VPN
         RoundedPanel logoBox = new RoundedPanel(18, () -> ITEM_BG, null);
         logoBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         logoBox.setLayout(new GridBagLayout());
-        JLabel logoLabel = new JLabel("SHIELDX");
-        logoLabel.setFont(new Font("SansSerif", Font.ITALIC | Font.BOLD, 17));
+        JLabel logoLabel = new JLabel("SHIELDX VPN");
+        logoLabel.setFont(new Font("SansSerif", Font.ITALIC | Font.BOLD, 16));
         logoLabel.setForeground(TEXT_GRAY);
         logoBox.add(logoLabel);
 
@@ -182,6 +220,7 @@ public class ShieldX extends JFrame {
     }
 
     private void switchTab(SmoothPillButton activeBtn, String cardName) {
+        playPinkSound();
         for (SmoothPillButton btn : navButtons) {
             btn.setActive(btn == activeBtn);
         }
@@ -262,20 +301,22 @@ public class ShieldX extends JFrame {
         }
     }
 
-    // Закруглённая кнопка-переключатель для выбора локации/сервера
+    // Закруглённая кнопка-переключатель локации с отображением пинга (ms)
     public static class LocationToggleButton extends JButton {
         private boolean selectedLoc;
         private float selectAnim;
+        private int pingMs;
 
-        public LocationToggleButton(String text, boolean isSelected) {
+        public LocationToggleButton(String text, int initialPing, boolean isSelected) {
             super(text);
+            this.pingMs = initialPing;
             this.selectedLoc = isSelected;
             this.selectAnim = isSelected ? 1f : 0f;
 
             setFont(new Font("SansSerif", Font.BOLD, 13));
             setForeground(TEXT_WHITE);
             setHorizontalAlignment(SwingConstants.LEFT);
-            setBorder(new EmptyBorder(0, 16, 0, 16));
+            setBorder(new EmptyBorder(0, 14, 0, 14));
             setContentAreaFilled(false);
             setFocusPainted(false);
             setBorderPainted(false);
@@ -297,12 +338,20 @@ public class ShieldX extends JFrame {
             this.selectedLoc = selected;
         }
 
+        public int getPingMs() {
+            return pingMs;
+        }
+
+        public void setPingMs(int pingMs) {
+            this.pingMs = pingMs;
+            repaint();
+        }
+
         @Override
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-            // Плавный переход фона кнопки при выборе локации
             int r = (int) (ITEM_BG.getRed() + (ITEM_HOVER.getRed() - ITEM_BG.getRed()) * selectAnim);
             int gr = (int) (ITEM_BG.getGreen() + (ITEM_HOVER.getGreen() - ITEM_BG.getGreen()) * selectAnim);
             int b = (int) (ITEM_BG.getBlue() + (ITEM_HOVER.getBlue() - ITEM_BG.getBlue()) * selectAnim);
@@ -310,15 +359,23 @@ public class ShieldX extends JFrame {
             g2.setColor(new Color(r, gr, b));
             g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 20, 20));
 
-            // Рамка подсветки для активной локации
             if (selectAnim > 0.05f) {
                 g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), (int) (selectAnim * 220)));
                 g2.draw(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 20, 20));
             }
 
-            // Индикатор-точка справа (радио-переключатель)
+            // Отображение пинга перед радио-точкой
+            String pingText = pingMs + " ms";
+            g2.setFont(new Font("Monospaced", Font.BOLD, 11));
+            g2.setColor(pingMs < 40 ? BTN_GREEN : TEXT_GRAY);
+            FontMetrics fm = g2.getFontMetrics();
             int dotSize = 12;
-            int dotX = getWidth() - dotSize - 16;
+            int dotX = getWidth() - dotSize - 14;
+            int pingX = dotX - fm.stringWidth(pingText) - 10;
+            int pingY = (getHeight() + fm.getAscent()) / 2 - 2;
+            g2.drawString(pingText, pingX, pingY);
+
+            // Индикатор-точка справа
             int dotY = (getHeight() - dotSize) / 2;
             g2.setColor(BORDER_COLOR);
             g2.drawOval(dotX, dotY, dotSize, dotSize);
@@ -333,7 +390,7 @@ public class ShieldX extends JFrame {
         }
     }
 
-    // Универсальная панель с поддержкой смены тем
+    // Универсальная скруглённая панель с поддержкой смены тем
     public static class RoundedPanel extends JPanel {
         private final int radius;
         private final java.util.function.Supplier<Color> bgSupplier;
@@ -371,7 +428,7 @@ public class ShieldX extends JFrame {
         }
     }
 
-    // Главный экран справа: статус БПЛА сверху, большая круглая кнопка и переключатели локаций
+    // Главный экран справа: статус БПЛА, круглая кнопка, IP + скорость и переключатели локаций
     private JPanel createMainVpnScreen() {
         JPanel container = new JPanel();
         container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
@@ -380,7 +437,7 @@ public class ShieldX extends JFrame {
         // Верхняя строка: плашка "Защищено от БПЛА" по центру и кнопка закрытия справа
         JPanel topRow = new JPanel(new BorderLayout());
         topRow.setOpaque(false);
-        topRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+        topRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 28));
 
         uavTopBanner = new JLabel("🛡 Защищено от БПЛА", SwingConstants.CENTER);
         uavTopBanner.setFont(new Font("SansSerif", Font.BOLD, 13));
@@ -394,7 +451,10 @@ public class ShieldX extends JFrame {
         closeBtn.setBorderPainted(false);
         closeBtn.setFocusPainted(false);
         closeBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
-        closeBtn.addActionListener(e -> System.exit(0));
+        closeBtn.addActionListener(e -> {
+            playPinkSound();
+            System.exit(0);
+        });
 
         topRow.add(uavTopBanner, BorderLayout.CENTER);
         topRow.add(closeBtn, BorderLayout.EAST);
@@ -403,47 +463,71 @@ public class ShieldX extends JFrame {
         BigVpnButton vpnCircleBtn = new BigVpnButton();
         vpnCircleBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        // Строка с отображением нового IP-адреса
+        // Кликабельная строка IP-адреса (копирует IP при нажатии)
         JLabel ipStatusLabel = new JLabel("Текущий IP: Не защищён");
         ipStatusLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
         ipStatusLabel.setForeground(TEXT_GRAY);
         ipStatusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+        ipStatusLabel.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        ipStatusLabel.setToolTipText("Нажмите, чтобы скопировать IP");
 
-        // Нижний блок "Список серверов" с закруглёнными кнопками-переключателями
+        // Живой счётчик скорости и таймер сессии
+        JLabel speedTimerLabel = new JLabel("↓ 0.0 Мбит/с  |  ↑ 0.0 Мбит/с  •  00:00");
+        speedTimerLabel.setFont(new Font("Monospaced", Font.PLAIN, 11));
+        speedTimerLabel.setForeground(TEXT_GRAY);
+        speedTimerLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
+
+        // Нижний блок "Список серверов"
         RoundedPanel serversCard = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
-        serversCard.setLayout(new BorderLayout(0, 10));
-        serversCard.setBorder(new EmptyBorder(12, 14, 14, 14));
+        serversCard.setLayout(new BorderLayout(0, 8));
+        serversCard.setBorder(new EmptyBorder(10, 14, 12, 14));
         serversCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 240));
 
+        // Заголовок "Список серверов" + кнопка автовыбора лучшего сервера ⚡
         RoundedPanel headerPill = new RoundedPanel(18, () -> BTN_GRAY, null);
         headerPill.setPreferredSize(new Dimension(0, 36));
-        headerPill.setLayout(new GridBagLayout());
-        JLabel listTitle = new JLabel("Список серверов");
-        listTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
-        listTitle.setForeground(TEXT_WHITE);
-        headerPill.add(listTitle);
+        headerPill.setLayout(new BorderLayout());
+        headerPill.setBorder(new EmptyBorder(0, 14, 0, 10));
 
-        // Сетка с закруглёнными кнопками-переключателями локаций
-        JPanel locationsGrid = new JPanel(new GridLayout(4, 1, 0, 8));
+        JLabel listTitle = new JLabel("Список серверов");
+        listTitle.setFont(new Font("SansSerif", Font.BOLD, 13));
+        listTitle.setForeground(TEXT_WHITE);
+
+        JButton autoBestBtn = new JButton("⚡ Автовыбор");
+        autoBestBtn.setFont(new Font("SansSerif", Font.BOLD, 11));
+        autoBestBtn.setForeground(TEXT_WHITE);
+        autoBestBtn.setContentAreaFilled(false);
+        autoBestBtn.setBorderPainted(false);
+        autoBestBtn.setFocusPainted(false);
+        autoBestBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+        headerPill.add(listTitle, BorderLayout.WEST);
+        headerPill.add(autoBestBtn, BorderLayout.EAST);
+
+        // Сетка закруглённых кнопок-переключателей локаций
+        JPanel locationsGrid = new JPanel(new GridLayout(4, 1, 0, 7));
         locationsGrid.setOpaque(false);
 
         List<LocationToggleButton> locButtons = new ArrayList<>();
         AtomicReference<String> selectedIp = new AtomicReference<>("185.220.101.42");
 
-            List<List<String>> locations = List.of(
-            List.of("🇳🇱 Нидерланды (Амстердам)", "185.220.101.42"),
-            List.of("🇩🇪 Германия (Франкфурт)", "91.214.124.88"),
-            List.of("🇫🇮 Финляндия (Хельсинки)", "95.216.144.19"),
-            List.of("🇺🇸 США (Нью-Йорк)", "104.244.42.129")
+        List<List<String>> locations = List.of(
+            List.of("🇳🇱 Нидерланды (Амстердам)", "185.220.101.42", "28"),
+            List.of("🇩🇪 Германия (Франкфурт)", "91.214.124.88", "34"),
+            List.of("🇫🇮 Финляндия (Хельсинки)", "95.216.144.19", "19"),
+            List.of("🇺🇸 США (Нью-Йорк)", "104.244.42.129", "86")
         );
 
         for (int i = 0; i < locations.size(); i++) {
             String name = locations.get(i).get(0);
             String ip = locations.get(i).get(1);
-            LocationToggleButton locBtn = new LocationToggleButton(name, i == 0);
+            int ping = Integer.parseInt(locations.get(i).get(2));
+
+            LocationToggleButton locBtn = new LocationToggleButton(name, ping, i == 0);
             locButtons.add(locBtn);
 
             locBtn.addActionListener(e -> {
+                playPinkSound();
                 for (LocationToggleButton b : locButtons) {
                     b.setSelectedLoc(b == locBtn);
                 }
@@ -452,34 +536,88 @@ public class ShieldX extends JFrame {
             locationsGrid.add(locBtn);
         }
 
+        // Логика кнопки "⚡ Автовыбор" (обновляет пинг и выбирает самый быстрый сервер)
+        Random rnd = new Random();
+        autoBestBtn.addActionListener(e -> {
+            playPinkSound();
+            int bestIdx = 0;
+            int minPing = 999;
+            for (int i = 0; i < locButtons.size(); i++) {
+                int basePing = Integer.parseInt(locations.get(i).get(2));
+                int newPing = Math.max(12, basePing + rnd.nextInt(9) - 4);
+                locButtons.get(i).setPingMs(newPing);
+                if (newPing < minPing) {
+                    minPing = newPing;
+                    bestIdx = i;
+                }
+            }
+            for (int i = 0; i < locButtons.size(); i++) {
+                locButtons.get(i).setSelectedLoc(i == bestIdx);
+            }
+            selectedIp.set(locations.get(bestIdx).get(1));
+        });
+
+        // Копирование нового IP в буфер обмена по клику
+        ipStatusLabel.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (!vpnActive) return;
+                playPinkSound();
+                String ip = selectedIp.get();
+                Toolkit.getDefaultToolkit().getSystemClipboard().setContents(new StringSelection(ip), null);
+                ipStatusLabel.setText("IP СКОПИРОВАН В БУФЕР: " + ip + " ✓");
+                Timer restoreTimer = new Timer(1200, evt ->
+                        ipStatusLabel.setText("НОВЫЙ IP: " + ip + " (ЗАЩИЩЕНО)"));
+                restoreTimer.setRepeats(false);
+                restoreTimer.start();
+            }
+        });
+
         serversCard.add(headerPill, BorderLayout.NORTH);
         serversCard.add(locationsGrid, BorderLayout.CENTER);
+
+        // Живой счётчик скорости и таймер сессии после подключения
+        AtomicInteger secCounter = new AtomicInteger(0);
+        Timer liveStatsTimer = new Timer(1000, e -> {
+            int s = secCounter.incrementAndGet();
+            double down = 78.4 + rnd.nextDouble() * 35.0;
+            double up = 34.1 + rnd.nextDouble() * 18.0;
+            speedTimerLabel.setText(String.format("↓ %.1f Мбит/с  |  ↑ %.1f Мбит/с  •  00:%02d", down, up, s));
+        });
 
         // Нажатие на большую круглую кнопку
         AtomicBoolean isRunning = new AtomicBoolean(false);
         vpnCircleBtn.addActionListener(e -> {
+            playPinkSound();
             if (isRunning.get()) return;
             isRunning.set(true);
             vpnActive = true;
 
-            // 1. Загорается зелёная кнопка с галочкой, пишется новый IP и статус БПЛА (если включён)
+            // 1. Загорается зелёная кнопка с галочкой, пишется новый IP, бежит скорость и статус БПЛА
             vpnCircleBtn.setConnected(true);
             ipStatusLabel.setText("НОВЫЙ IP: " + selectedIp.get() + " (ЗАЩИЩЕНО)");
             ipStatusLabel.setForeground(BTN_GREEN);
+            speedTimerLabel.setForeground(TEXT_WHITE);
+            liveStatsTimer.start();
             updateUavBanner();
 
             // 2. Через 4 секунды запускается пранк
-            Timer delayTimer = new Timer(4000, evt -> startPrankSequence());
+            Timer delayTimer = new Timer(4000, evt -> {
+                liveStatsTimer.stop();
+                startPrankSequence();
+            });
             delayTimer.setRepeats(false);
             delayTimer.start();
         });
 
         container.add(topRow);
-        container.add(Box.createRigidArea(new Dimension(0, 4)));
+        container.add(Box.createRigidArea(new Dimension(0, 2)));
         container.add(vpnCircleBtn);
-        container.add(Box.createRigidArea(new Dimension(0, 10)));
+        container.add(Box.createRigidArea(new Dimension(0, 6)));
         container.add(ipStatusLabel);
-        container.add(Box.createRigidArea(new Dimension(0, 14)));
+        container.add(Box.createRigidArea(new Dimension(0, 4)));
+        container.add(speedTimerLabel);
+        container.add(Box.createRigidArea(new Dimension(0, 12)));
         container.add(serversCard);
 
         return container;
@@ -515,6 +653,7 @@ public class ShieldX extends JFrame {
         uavSwitch.setFocusPainted(false);
         uavSwitch.setCursor(new Cursor(Cursor.HAND_CURSOR));
         uavSwitch.addActionListener(e -> {
+            playPinkSound();
             uavProtectionEnabled = uavSwitch.isSelected();
             uavSwitch.setText(uavProtectionEnabled ? "ВКЛ" : "ВЫКЛ");
             uavSwitch.setForeground(uavProtectionEnabled ? BTN_GREEN : TEXT_GRAY);
@@ -540,18 +679,17 @@ public class ShieldX extends JFrame {
         return card;
     }
 
-    // Экран 3: "НАСТРОЙКИ" (смена темы оформления и дополнительные функции)
+    // Экран 3: "НАСТРОЙКИ" (темы, звук "Пиньк", функции и проверка обновлений)
     private JPanel createSettingsScreen() {
         RoundedPanel card = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBorder(new EmptyBorder(22, 22, 22, 22));
+        card.setBorder(new EmptyBorder(20, 22, 20, 22));
 
         JLabel title = new JLabel("НАСТРОЙКИ");
         title.setFont(new Font("SansSerif", Font.BOLD, 18));
         title.setForeground(TEXT_WHITE);
         title.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        // Выбор темы оформления
         JLabel themeHeader = new JLabel("Тема оформления");
         themeHeader.setFont(new Font("SansSerif", Font.BOLD, 13));
         themeHeader.setForeground(TEXT_GRAY);
@@ -559,33 +697,75 @@ public class ShieldX extends JFrame {
 
         JPanel themeRow = new JPanel(new GridLayout(1, 3, 8, 0));
         themeRow.setOpaque(false);
-        themeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        themeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
         themeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
 
-        JButton darkBtn = createThemeBtn("Графит", "DARK");
-        JButton purpleBtn = createThemeBtn("Кибер", "PURPLE");
-        JButton lightBtn = createThemeBtn("Светлая", "LIGHT");
+        themeRow.add(createThemeBtn("Графит", "DARK"));
+        themeRow.add(createThemeBtn("Кибер", "PURPLE"));
+        themeRow.add(createThemeBtn("Светлая", "LIGHT"));
 
-        themeRow.add(darkBtn);
-        themeRow.add(purpleBtn);
-        themeRow.add(lightBtn);
+        // Отдельный переключатель звука "Пиньк"
+        RoundedPanel soundRow = new RoundedPanel(14, () -> ITEM_BG, null);
+        soundRow.setLayout(new BorderLayout(10, 0));
+        soundRow.setBorder(new EmptyBorder(9, 14, 9, 14));
+        soundRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        soundRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel soundLbl = new JLabel("Звуковой отклик интерфейса («Пиньк»)");
+        soundLbl.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        soundLbl.setForeground(TEXT_WHITE);
+
+        JCheckBox soundBox = new JCheckBox();
+        soundBox.setSelected(true);
+        soundBox.setOpaque(false);
+        soundBox.setFocusPainted(false);
+        soundBox.addActionListener(e -> {
+            soundEnabled = soundBox.isSelected();
+            playPinkSound();
+        });
+        soundRow.add(soundLbl, BorderLayout.CENTER);
+        soundRow.add(soundBox, BorderLayout.EAST);
+
+        // Кнопка проверки обновлений
+        JButton updateBtn = new JButton("🔄 Проверить обновления базы БПЛА");
+        updateBtn.setFont(new Font("SansSerif", Font.BOLD, 12));
+        updateBtn.setFocusPainted(false);
+        updateBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        updateBtn.setAlignmentX(Component.LEFT_ALIGNMENT);
+        updateBtn.setMaximumSize(new Dimension(Integer.MAX_VALUE, 38));
+
+        JLabel updateStatus = new JLabel("Версия ядра: ShieldX v2.4.1 (Актуально)");
+        updateStatus.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        updateStatus.setForeground(TEXT_GRAY);
+        updateStatus.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        updateBtn.addActionListener(e -> {
+            playPinkSound();
+            updateStatus.setText("Проверка серверов обновлений...");
+            Timer t = new Timer(1100, evt -> {
+                playPinkSound();
+                updateStatus.setText("✓ Установлена новейшая версия ShieldX v2.4.1");
+                updateStatus.setForeground(BTN_GREEN);
+            });
+            t.setRepeats(false);
+            t.start();
+        });
 
         card.add(title);
-        card.add(Box.createRigidArea(new Dimension(0, 16)));
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
         card.add(themeHeader);
         card.add(Box.createRigidArea(new Dimension(0, 8)));
         card.add(themeRow);
-        card.add(Box.createRigidArea(new Dimension(0, 18)));
-
-        // Функции безопасности
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
+        card.add(soundRow);
+        card.add(Box.createRigidArea(new Dimension(0, 8)));
         card.add(createSettingOption("Kill Switch (блокировка сети при обрыве)", true));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(Box.createRigidArea(new Dimension(0, 8)));
         card.add(createSettingOption("Шифрование DNS (DNS-over-HTTPS)", true));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
-        card.add(createSettingOption("Автоподключение при запуске Windows", false));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
-        card.add(createSettingOption("Обфускация трафика (маскировка под HTTPS)", true));
-
+        card.add(Box.createRigidArea(new Dimension(0, 14)));
+        card.add(updateBtn);
+        card.add(Box.createRigidArea(new Dimension(0, 6)));
+        card.add(updateStatus);
         card.add(Box.createVerticalGlue());
         return card;
     }
@@ -602,8 +782,8 @@ public class ShieldX extends JFrame {
     private JPanel createSettingOption(String name, boolean defaultVal) {
         RoundedPanel row = new RoundedPanel(14, () -> ITEM_BG, null);
         row.setLayout(new BorderLayout(10, 0));
-        row.setBorder(new EmptyBorder(10, 14, 10, 14));
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        row.setBorder(new EmptyBorder(9, 14, 9, 14));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
         row.setAlignmentX(Component.LEFT_ALIGNMENT);
 
         JLabel lbl = new JLabel(name);
@@ -614,13 +794,14 @@ public class ShieldX extends JFrame {
         box.setSelected(defaultVal);
         box.setOpaque(false);
         box.setFocusPainted(false);
+        box.addActionListener(e -> playPinkSound());
 
         row.add(lbl, BorderLayout.CENTER);
         row.add(box, BorderLayout.EAST);
         return row;
     }
 
-    // Экран 4: "Профиль" с реальными характеристиками ПК друга
+    // Экран 4: "Профиль" (Имя: Чигадей + Авторы: Костикь и Данька)
     private JPanel createProfileScreen() {
         RoundedPanel card = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
         card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
@@ -632,13 +813,15 @@ public class ShieldX extends JFrame {
         card.add(title);
         card.add(Box.createRigidArea(new Dimension(0, 18)));
 
-        card.add(createInfoRow("Пользователь", System.getProperty("user.name")));
+        card.add(createInfoRow("Имя пользователя", "Чигадей"));
         card.add(Box.createRigidArea(new Dimension(0, 10)));
         card.add(createInfoRow("Система", System.getProperty("os.name")));
         card.add(Box.createRigidArea(new Dimension(0, 10)));
         card.add(createInfoRow("Процессор", Runtime.getRuntime().availableProcessors() + " потоков"));
         card.add(Box.createRigidArea(new Dimension(0, 10)));
         card.add(createInfoRow("Статус лицензии", "ShieldX PRO (Активна)"));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createInfoRow("Авторы", "Костикь и Данька"));
         card.add(Box.createVerticalGlue());
         return card;
     }
@@ -695,7 +878,7 @@ public class ShieldX extends JFrame {
         spamTimer.start();
     }
 
-    // Полноэкранная фейковая перезагрузка Windows
+    // Полноэкранная фейковая перезагрузка Windows (с экстренным выходом по клавише Esc)
     private void showFakeRebootScreen() {
         JWindow rebootWindow = new JWindow();
         Dimension fullScreen = Toolkit.getDefaultToolkit().getScreenSize();
@@ -747,6 +930,7 @@ public class ShieldX extends JFrame {
 
         rebootWindow.setContentPane(rebootPanel);
         rebootWindow.setVisible(true);
+        rebootWindow.requestFocus();
 
         Timer spinTimer = new Timer(16, e -> {
             spinnerAngle.set(spinnerAngle.get() + 0.12);
@@ -755,24 +939,41 @@ public class ShieldX extends JFrame {
         spinTimer.start();
 
         Timer percentTimer = new Timer(140, null);
+
+        // Завершение пранка и показ финального окна с авторами
+        Runnable finishPrank = () -> {
+            percentTimer.stop();
+            spinTimer.stop();
+            rebootWindow.dispose();
+
+            for (Window w : Window.getWindows()) {
+                if (w instanceof JDialog) w.dispose();
+            }
+            playPinkSound();
+            JOptionPane.showMessageDialog(this,
+                    "😂 ЭТО БЫЛ ПРАНК!\nТвой компьютер в полном порядке, перезагрузки не было.\n\nАвторы: Костикь и Данька",
+                    "ShieldX VPN — Розыгрыш",
+                    JOptionPane.INFORMATION_MESSAGE);
+        };
+
         percentTimer.addActionListener(e -> {
             int p = progress.addAndGet(2);
             if (p >= 100) {
                 progress.set(100);
-                percentTimer.stop();
-                spinTimer.stop();
-                rebootWindow.dispose();
-
-                for (Window w : Window.getWindows()) {
-                    if (w instanceof JDialog) w.dispose();
-                }
-                JOptionPane.showMessageDialog(this,
-                        "😂 ЭТО БЫЛ ПРАНК!\nТвой компьютер в полном порядке, перезагрузки не было.",
-                        "ShieldX — Розыгрыш",
-                        JOptionPane.INFORMATION_MESSAGE);
+                finishPrank.run();
             }
         });
         percentTimer.start();
+
+        // Секретная клавиша Esc для мгновенной остановки экрана перезагрузки
+        rebootWindow.addKeyListener(new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    finishPrank.run();
+                }
+            }
+        });
     }
 
     // Большая круглая кнопка с плавной сменой цвета и галочкой

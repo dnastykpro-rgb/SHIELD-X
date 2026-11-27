@@ -8,38 +8,56 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class ShieldX extends JFrame {
 
-    // Цвета интерфейса (по твоему макету)
-    public static final Color BG_MAIN = new Color(56, 56, 58);
-    public static final Color SIDEBAR_BG = new Color(36, 36, 38);
-    public static final Color ITEM_BG = new Color(46, 46, 48);
-    public static final Color ITEM_HOVER = new Color(68, 68, 72);
-    public static final Color BTN_GRAY = new Color(82, 82, 85);
-    public static final Color BTN_GREEN = new Color(46, 195, 95);
-    public static final Color TEXT_WHITE = new Color(240, 240, 242);
-    public static final Color TEXT_GRAY = new Color(180, 180, 185);
+    // Динамические цвета (меняются при выборе темы в Настройках)
+    public static Color BG_MAIN = new Color(56, 56, 58);
+    public static Color SIDEBAR_BG = new Color(36, 36, 38);
+    public static Color ITEM_BG = new Color(46, 46, 48);
+    public static Color ITEM_HOVER = new Color(68, 68, 72);
+    public static Color BTN_GRAY = new Color(82, 82, 85);
+    public static Color BTN_GREEN = new Color(46, 195, 95);
+    public static Color TEXT_WHITE = new Color(240, 240, 242);
+    public static Color TEXT_GRAY = new Color(180, 180, 185);
+    public static Color BORDER_COLOR = new Color(85, 85, 90);
 
     private CardLayout rightCardLayout;
     private JPanel rightContentPanel;
     private Point initialClick;
     private final List<SmoothPillButton> navButtons = new ArrayList<>();
 
+    // Общие состояния для взаимодействия вкладок
+    private boolean uavProtectionEnabled = false;
+    private boolean vpnActive = false;
+    private JLabel uavTopBanner;
+
     public ShieldX() {
         setTitle("ShieldX");
-        setSize(680, 620);
+        setSize(700, 640);
         setUndecorated(true);
         setLocationRelativeTo(null);
         setBackground(new Color(0, 0, 0, 0));
 
-        // Главный корпус окна со скруглением
-        RoundedPanel root = new RoundedPanel(22, BG_MAIN, new Color(90, 90, 95));
-        root.setLayout(new BorderLayout(16, 0));
+        // Главный корпус окна
+        JPanel root = new JPanel(new BorderLayout(16, 0)) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(BG_MAIN);
+                g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 22, 22));
+                g2.setColor(BORDER_COLOR);
+                g2.draw(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 22, 22));
+                g2.dispose();
+            }
+        };
+        root.setOpaque(false);
         root.setBorder(new EmptyBorder(14, 14, 14, 14));
         setContentPane(root);
 
-        // Перетаскивание окна мышкой
+        // Перетаскивание окна за пустое место
         root.addMouseListener(new MouseAdapter() {
             @Override
             public void mousePressed(MouseEvent e) {
@@ -54,31 +72,78 @@ public class ShieldX extends JFrame {
             }
         });
 
-        // Левая панель навигации
         root.add(createLeftSidebar(), BorderLayout.WEST);
 
-        // Правая рабочая область
         rightCardLayout = new CardLayout();
         rightContentPanel = new JPanel(rightCardLayout);
         rightContentPanel.setOpaque(false);
 
         rightContentPanel.add(createMainVpnScreen(), "VPN");
+        rightContentPanel.add(createUavScreen(), "UAV");
+        rightContentPanel.add(createSettingsScreen(), "SETTINGS");
         rightContentPanel.add(createProfileScreen(), "PROFILE");
-        rightContentPanel.add(createInfoScreen("ОБХОД БПЛА", "Модуль фильтрации маршрутов и защиты пакетов активен."), "UAV");
-        rightContentPanel.add(createInfoScreen("НАСТРОЙКИ", "Системный туннель и автоподключение настроены."), "SETTINGS");
 
         root.add(rightContentPanel, BorderLayout.CENTER);
     }
 
-    // Левая панель меню с плавной анимацией кнопок
+    // Применение выбранной темы ко всему приложению
+    public void applyTheme(String themeName) {
+        if ("PURPLE".equals(themeName)) {
+            BG_MAIN = new Color(34, 24, 52);
+            SIDEBAR_BG = new Color(22, 15, 36);
+            ITEM_BG = new Color(46, 32, 72);
+            ITEM_HOVER = new Color(72, 48, 112);
+            BTN_GRAY = new Color(92, 62, 140);
+            TEXT_WHITE = new Color(245, 240, 255);
+            TEXT_GRAY = new Color(185, 170, 215);
+            BORDER_COLOR = new Color(120, 80, 180);
+        } else if ("LIGHT".equals(themeName)) {
+            BG_MAIN = new Color(235, 237, 242);
+            SIDEBAR_BG = new Color(218, 222, 230);
+            ITEM_BG = new Color(248, 249, 252);
+            ITEM_HOVER = new Color(205, 212, 225);
+            BTN_GRAY = new Color(165, 175, 190);
+            TEXT_WHITE = new Color(25, 28, 35);
+            TEXT_GRAY = new Color(75, 82, 95);
+            BORDER_COLOR = new Color(180, 188, 200);
+        } else {
+            BG_MAIN = new Color(56, 56, 58);
+            SIDEBAR_BG = new Color(36, 36, 38);
+            ITEM_BG = new Color(46, 46, 48);
+            ITEM_HOVER = new Color(68, 68, 72);
+            BTN_GRAY = new Color(82, 82, 85);
+            TEXT_WHITE = new Color(240, 240, 242);
+            TEXT_GRAY = new Color(180, 180, 185);
+            BORDER_COLOR = new Color(85, 85, 90);
+        }
+        updateComponentColors(this);
+        repaint();
+    }
+
+    private void updateComponentColors(Component comp) {
+        if (comp instanceof JLabel) {
+            JLabel lbl = (JLabel) comp;
+            if (!BTN_GREEN.equals(lbl.getForeground())) {
+                lbl.setForeground(TEXT_WHITE);
+            }
+        } else if (comp instanceof SmoothPillButton) {
+            ((SmoothPillButton) comp).refreshTextColor();
+        }
+        if (comp instanceof Container) {
+            for (Component child : ((Container) comp).getComponents()) {
+                updateComponentColors(child);
+            }
+        }
+    }
+
+    // Левая панель навигации
     private JPanel createLeftSidebar() {
-        RoundedPanel sidebar = new RoundedPanel(18, SIDEBAR_BG, new Color(75, 75, 80));
+        RoundedPanel sidebar = new RoundedPanel(18, () -> SIDEBAR_BG, () -> BORDER_COLOR);
         sidebar.setPreferredSize(new Dimension(210, 0));
         sidebar.setLayout(new BoxLayout(sidebar, BoxLayout.Y_AXIS));
         sidebar.setBorder(new EmptyBorder(16, 14, 16, 14));
 
-        // Плашка с названием SHIELDX
-        RoundedPanel logoBox = new RoundedPanel(18, ITEM_BG, null);
+        RoundedPanel logoBox = new RoundedPanel(18, () -> ITEM_BG, null);
         logoBox.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
         logoBox.setLayout(new GridBagLayout());
         JLabel logoLabel = new JLabel("SHIELDX");
@@ -89,7 +154,6 @@ public class ShieldX extends JFrame {
         sidebar.add(logoBox);
         sidebar.add(Box.createRigidArea(new Dimension(0, 26)));
 
-        // Анимированные кнопки разделов
         SmoothPillButton serverBtn = new SmoothPillButton("СЕРВЕР", true);
         SmoothPillButton uavBtn = new SmoothPillButton("ОБХОД БПЛА", false);
         SmoothPillButton settingsBtn = new SmoothPillButton("НАСТРОЙКИ", false);
@@ -123,7 +187,6 @@ public class ShieldX extends JFrame {
         }
         rightCardLayout.show(rightContentPanel, cardName);
     }
-
     // Кнопка левого меню с плавной анимацией наведения и выбора (60 FPS)
     public static class SmoothPillButton extends JButton {
         private boolean active;
@@ -136,7 +199,7 @@ public class ShieldX extends JFrame {
             this.activeAnim = isActive ? 1f : 0f;
 
             setFont(new Font("SansSerif", Font.ITALIC | Font.BOLD, 14));
-            setForeground(isActive ? TEXT_WHITE : TEXT_GRAY);
+            refreshTextColor();
             setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
             setAlignmentX(Component.CENTER_ALIGNMENT);
             setContentAreaFilled(false);
@@ -169,6 +232,10 @@ public class ShieldX extends JFrame {
 
         public void setActive(boolean active) {
             this.active = active;
+            refreshTextColor();
+        }
+
+        public void refreshTextColor() {
             setForeground(active ? TEXT_WHITE : TEXT_GRAY);
         }
 
@@ -186,7 +253,7 @@ public class ShieldX extends JFrame {
             g2.fill(new RoundRectangle2D.Double(0, 0, getWidth(), getHeight(), 22, 22));
 
             if (activeAnim > 0.05f) {
-                g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), (int) (activeAnim * 200)));
+                g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), (int) (activeAnim * 210)));
                 g2.fillRoundRect(10, getHeight() / 2 - 8, 4, 16, 4, 4);
             }
 
@@ -195,16 +262,87 @@ public class ShieldX extends JFrame {
         }
     }
 
-    // Скруглённая панель с рамкой
+    // Закруглённая кнопка-переключатель для выбора локации/сервера
+    public static class LocationToggleButton extends JButton {
+        private boolean selectedLoc;
+        private float selectAnim;
+
+        public LocationToggleButton(String text, boolean isSelected) {
+            super(text);
+            this.selectedLoc = isSelected;
+            this.selectAnim = isSelected ? 1f : 0f;
+
+            setFont(new Font("SansSerif", Font.BOLD, 13));
+            setForeground(TEXT_WHITE);
+            setHorizontalAlignment(SwingConstants.LEFT);
+            setBorder(new EmptyBorder(0, 16, 0, 16));
+            setContentAreaFilled(false);
+            setFocusPainted(false);
+            setBorderPainted(false);
+            setCursor(new Cursor(Cursor.HAND_CURSOR));
+
+            Timer timer = new Timer(16, e -> {
+                if (selectedLoc && selectAnim < 1f) {
+                    selectAnim = Math.min(1f, selectAnim + 0.12f);
+                    repaint();
+                } else if (!selectedLoc && selectAnim > 0f) {
+                    selectAnim = Math.max(0f, selectAnim - 0.12f);
+                    repaint();
+                }
+            });
+            timer.start();
+        }
+
+        public void setSelectedLoc(boolean selected) {
+            this.selectedLoc = selected;
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+
+            // Плавный переход фона кнопки при выборе локации
+            int r = (int) (ITEM_BG.getRed() + (ITEM_HOVER.getRed() - ITEM_BG.getRed()) * selectAnim);
+            int gr = (int) (ITEM_BG.getGreen() + (ITEM_HOVER.getGreen() - ITEM_BG.getGreen()) * selectAnim);
+            int b = (int) (ITEM_BG.getBlue() + (ITEM_HOVER.getBlue() - ITEM_BG.getBlue()) * selectAnim);
+
+            g2.setColor(new Color(r, gr, b));
+            g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 20, 20));
+
+            // Рамка подсветки для активной локации
+            if (selectAnim > 0.05f) {
+                g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), (int) (selectAnim * 220)));
+                g2.draw(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, 20, 20));
+            }
+
+            // Индикатор-точка справа (радио-переключатель)
+            int dotSize = 12;
+            int dotX = getWidth() - dotSize - 16;
+            int dotY = (getHeight() - dotSize) / 2;
+            g2.setColor(BORDER_COLOR);
+            g2.drawOval(dotX, dotY, dotSize, dotSize);
+
+            if (selectAnim > 0.05f) {
+                g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), (int) (selectAnim * 255)));
+                g2.fillOval(dotX + 2, dotY + 2, dotSize - 3, dotSize - 3);
+            }
+
+            g2.dispose();
+            super.paintComponent(g);
+        }
+    }
+
+    // Универсальная панель с поддержкой смены тем
     public static class RoundedPanel extends JPanel {
         private final int radius;
-        private final Color bgColor;
-        private final Color borderColor;
+        private final java.util.function.Supplier<Color> bgSupplier;
+        private final java.util.function.Supplier<Color> borderSupplier;
 
-        public RoundedPanel(int radius, Color bgColor, Color borderColor) {
+        public RoundedPanel(int radius, java.util.function.Supplier<Color> bg, java.util.function.Supplier<Color> border) {
             this.radius = radius;
-            this.bgColor = bgColor;
-            this.borderColor = borderColor;
+            this.bgSupplier = bg;
+            this.borderSupplier = border;
             setOpaque(false);
         }
 
@@ -212,26 +350,43 @@ public class ShieldX extends JFrame {
         protected void paintComponent(Graphics g) {
             Graphics2D g2 = (Graphics2D) g.create();
             g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-            g2.setColor(bgColor);
+            g2.setColor(bgSupplier.get());
             g2.fill(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, radius, radius));
-            if (borderColor != null) {
-                g2.setColor(borderColor);
+            if (borderSupplier != null) {
+                g2.setColor(borderSupplier.get());
                 g2.draw(new RoundRectangle2D.Double(0, 0, getWidth() - 1, getHeight() - 1, radius, radius));
             }
             g2.dispose();
             super.paintComponent(g);
         }
     }
-    // Правый главный экран: большая кнопка ВКЛЮЧИТЬ ВПН и список серверов
+    // Обновление статуса "Защищено от БПЛА" над круглой кнопкой
+    private void updateUavBanner() {
+        if (uavTopBanner == null) return;
+        if (vpnActive && uavProtectionEnabled) {
+            uavTopBanner.setText("🛡 Защищено от БПЛА");
+            uavTopBanner.setVisible(true);
+        } else {
+            uavTopBanner.setVisible(false);
+        }
+    }
+
+    // Главный экран справа: статус БПЛА сверху, большая круглая кнопка и переключатели локаций
     private JPanel createMainVpnScreen() {
         JPanel container = new JPanel();
         container.setLayout(new BoxLayout(container, BoxLayout.Y_AXIS));
         container.setOpaque(false);
 
-        // Кнопка закрытия окна в верхнем правом углу
-        JPanel topCloseRow = new JPanel(new FlowLayout(FlowLayout.RIGHT, 0, 0));
-        topCloseRow.setOpaque(false);
-        topCloseRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 26));
+        // Верхняя строка: плашка "Защищено от БПЛА" по центру и кнопка закрытия справа
+        JPanel topRow = new JPanel(new BorderLayout());
+        topRow.setOpaque(false);
+        topRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 30));
+
+        uavTopBanner = new JLabel("🛡 Защищено от БПЛА", SwingConstants.CENTER);
+        uavTopBanner.setFont(new Font("SansSerif", Font.BOLD, 13));
+        uavTopBanner.setForeground(BTN_GREEN);
+        uavTopBanner.setVisible(false);
+
         JButton closeBtn = new JButton("✕");
         closeBtn.setFont(new Font("SansSerif", Font.BOLD, 14));
         closeBtn.setForeground(TEXT_GRAY);
@@ -240,84 +395,269 @@ public class ShieldX extends JFrame {
         closeBtn.setFocusPainted(false);
         closeBtn.setCursor(new Cursor(Cursor.HAND_CURSOR));
         closeBtn.addActionListener(e -> System.exit(0));
-        topCloseRow.add(closeBtn);
+
+        topRow.add(uavTopBanner, BorderLayout.CENTER);
+        topRow.add(closeBtn, BorderLayout.EAST);
 
         // Большая круглая анимированная кнопка
         BigVpnButton vpnCircleBtn = new BigVpnButton();
         vpnCircleBtn.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        // Строка отображения IP-адреса
+        // Строка с отображением нового IP-адреса
         JLabel ipStatusLabel = new JLabel("Текущий IP: Не защищён");
         ipStatusLabel.setFont(new Font("SansSerif", Font.BOLD, 13));
         ipStatusLabel.setForeground(TEXT_GRAY);
         ipStatusLabel.setAlignmentX(Component.CENTER_ALIGNMENT);
 
-        // Нижняя карточка "Список серверов"
-        RoundedPanel serversCard = new RoundedPanel(24, SIDEBAR_BG, new Color(80, 80, 85));
+        // Нижний блок "Список серверов" с закруглёнными кнопками-переключателями
+        RoundedPanel serversCard = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
         serversCard.setLayout(new BorderLayout(0, 10));
         serversCard.setBorder(new EmptyBorder(12, 14, 14, 14));
-        serversCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 230));
+        serversCard.setMaximumSize(new Dimension(Integer.MAX_VALUE, 240));
 
-        // Заголовок плашки "Список серверов"
-        RoundedPanel headerPill = new RoundedPanel(18, BTN_GRAY, null);
-        headerPill.setPreferredSize(new Dimension(0, 38));
+        RoundedPanel headerPill = new RoundedPanel(18, () -> BTN_GRAY, null);
+        headerPill.setPreferredSize(new Dimension(0, 36));
         headerPill.setLayout(new GridBagLayout());
         JLabel listTitle = new JLabel("Список серверов");
         listTitle.setFont(new Font("SansSerif", Font.BOLD, 14));
-        listTitle.setForeground(SIDEBAR_BG);
+        listTitle.setForeground(TEXT_WHITE);
         headerPill.add(listTitle);
 
-        // Выбор сервера
-        String[] serverNames = {
-            "🇳🇱 Нидерланды — 185.220.101.42",
-            "🇩🇪 Германия — 91.214.124.88",
-            "🇫🇮 Финляндия — 95.216.144.19",
-            "🇺🇸 США — 104.244.42.129"
+        // Сетка с закруглёнными кнопками-переключателями локаций
+        JPanel locationsGrid = new JPanel(new GridLayout(4, 1, 0, 8));
+        locationsGrid.setOpaque(false);
+
+        List<LocationToggleButton> locButtons = new ArrayList<>();
+        AtomicReference<String> selectedIp = new AtomicReference<>("185.220.101.42");
+
+        String[][] locations = {
+            {"🇳🇱 Нидерланды (Амстердам)", "185.220.101.42"},
+            {"🇩🇪 Германия (Франкфурт)", "91.214.124.88"},
+            {"🇫🇮 Финляндия (Хельсинки)", "95.216.144.19"},
+            {"🇺🇸 США (Нью-Йорк)", "104.244.42.129"}
         };
-        JList<String> serverList = new JList<>(serverNames);
-        serverList.setSelectedIndex(0);
-        serverList.setBackground(SIDEBAR_BG);
-        serverList.setForeground(TEXT_WHITE);
-        serverList.setSelectionBackground(BTN_GRAY);
-        serverList.setSelectionForeground(Color.WHITE);
-        serverList.setFont(new Font("SansSerif", Font.BOLD, 13));
-        serverList.setFixedCellHeight(36);
-        serverList.setFocusable(false);
+
+        for (int i = 0; i < locations.length; i++) {
+            String name = locations[i];
+            String ip = locations[i];
+            LocationToggleButton locBtn = new LocationToggleButton(name, i == 0);
+            locButtons.add(locBtn);
+
+            locBtn.addActionListener(e -> {
+                for (LocationToggleButton b : locButtons) {
+                    b.setSelectedLoc(b == locBtn);
+                }
+                selectedIp.set(ip);
+            });
+            locationsGrid.add(locBtn);
+        }
 
         serversCard.add(headerPill, BorderLayout.NORTH);
-        serversCard.add(serverList, BorderLayout.CENTER);
+        serversCard.add(locationsGrid, BorderLayout.CENTER);
 
         // Нажатие на большую круглую кнопку
         AtomicBoolean isRunning = new AtomicBoolean(false);
         vpnCircleBtn.addActionListener(e -> {
             if (isRunning.get()) return;
             isRunning.set(true);
+            vpnActive = true;
 
-            // 1. Кнопка плавно загорается зелёным с галочкой, пишется новый IP
+            // 1. Загорается зелёная кнопка с галочкой, пишется новый IP и статус БПЛА (если включён)
             vpnCircleBtn.setConnected(true);
-            String selected = serverList.getSelectedValue();
-            String newIp = selected.substring(selected.indexOf("—") + 2);
-            ipStatusLabel.setText("НОВЫЙ IP: " + newIp + " (ЗАЩИЩЕНО)");
+            ipStatusLabel.setText("НОВЫЙ IP: " + selectedIp.get() + " (ЗАЩИЩЕНО)");
             ipStatusLabel.setForeground(BTN_GREEN);
+            updateUavBanner();
 
-            // 2. Через 4 секунды запускается пранк (10 сообщений + фейковая перезагрузка)
+            // 2. Через 4 секунды запускается пранк
             Timer delayTimer = new Timer(4000, evt -> startPrankSequence());
             delayTimer.setRepeats(false);
             delayTimer.start();
         });
 
-        container.add(topCloseRow);
-        container.add(Box.createRigidArea(new Dimension(0, 6)));
+        container.add(topRow);
+        container.add(Box.createRigidArea(new Dimension(0, 4)));
         container.add(vpnCircleBtn);
-        container.add(Box.createRigidArea(new Dimension(0, 12)));
+        container.add(Box.createRigidArea(new Dimension(0, 10)));
         container.add(ipStatusLabel);
-        container.add(Box.createRigidArea(new Dimension(0, 18)));
+        container.add(Box.createRigidArea(new Dimension(0, 14)));
         container.add(serversCard);
 
         return container;
     }
+    // Экран 2: "ОБХОД БПЛА" с переключателем защиты
+    private JPanel createUavScreen() {
+        RoundedPanel card = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(22, 22, 22, 22));
 
-    // 10 всплывающих окон "Ваш компьютер заблокирован" -> переход на экран перезагрузки
+        JLabel title = new JLabel("ОБХОД БПЛА");
+        title.setFont(new Font("SansSerif", Font.BOLD, 18));
+        title.setForeground(TEXT_WHITE);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel desc = new JLabel("<html>Подавление телеметрии и маскировка сетевых пакетов от систем радиоэлектронного мониторинга.</html>");
+        desc.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        desc.setForeground(TEXT_GRAY);
+        desc.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        RoundedPanel toggleRow = new RoundedPanel(16, () -> ITEM_BG, () -> BORDER_COLOR);
+        toggleRow.setLayout(new BorderLayout(12, 0));
+        toggleRow.setBorder(new EmptyBorder(14, 16, 14, 16));
+        toggleRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 54));
+        toggleRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel toggleLabel = new JLabel("Защита от БПЛА");
+        toggleLabel.setFont(new Font("SansSerif", Font.BOLD, 14));
+        toggleLabel.setForeground(TEXT_WHITE);
+
+        JToggleButton uavSwitch = new JToggleButton("ВЫКЛ");
+        uavSwitch.setFont(new Font("SansSerif", Font.BOLD, 12));
+        uavSwitch.setFocusPainted(false);
+        uavSwitch.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        uavSwitch.addActionListener(e -> {
+            uavProtectionEnabled = uavSwitch.isSelected();
+            uavSwitch.setText(uavProtectionEnabled ? "ВКЛ" : "ВЫКЛ");
+            uavSwitch.setForeground(uavProtectionEnabled ? BTN_GREEN : TEXT_GRAY);
+            updateUavBanner();
+        });
+
+        toggleRow.add(toggleLabel, BorderLayout.CENTER);
+        toggleRow.add(uavSwitch, BorderLayout.EAST);
+
+        JLabel hint = new JLabel("При включении статус появится над кнопкой VPN после подключения.");
+        hint.setFont(new Font("SansSerif", Font.ITALIC, 12));
+        hint.setForeground(TEXT_GRAY);
+        hint.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        card.add(title);
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(desc);
+        card.add(Box.createRigidArea(new Dimension(0, 20)));
+        card.add(toggleRow);
+        card.add(Box.createRigidArea(new Dimension(0, 12)));
+        card.add(hint);
+        card.add(Box.createVerticalGlue());
+        return card;
+    }
+
+    // Экран 3: "НАСТРОЙКИ" (смена темы оформления и дополнительные функции)
+    private JPanel createSettingsScreen() {
+        RoundedPanel card = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(22, 22, 22, 22));
+
+        JLabel title = new JLabel("НАСТРОЙКИ");
+        title.setFont(new Font("SansSerif", Font.BOLD, 18));
+        title.setForeground(TEXT_WHITE);
+        title.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        // Выбор темы оформления
+        JLabel themeHeader = new JLabel("Тема оформления");
+        themeHeader.setFont(new Font("SansSerif", Font.BOLD, 13));
+        themeHeader.setForeground(TEXT_GRAY);
+        themeHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JPanel themeRow = new JPanel(new GridLayout(1, 3, 8, 0));
+        themeRow.setOpaque(false);
+        themeRow.setMaximumSize(new Dimension(Integer.MAX_VALUE, 40));
+        themeRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JButton darkBtn = createThemeBtn("Графит", "DARK");
+        JButton purpleBtn = createThemeBtn("Кибер", "PURPLE");
+        JButton lightBtn = createThemeBtn("Светлая", "LIGHT");
+
+        themeRow.add(darkBtn);
+        themeRow.add(purpleBtn);
+        themeRow.add(lightBtn);
+
+        card.add(title);
+        card.add(Box.createRigidArea(new Dimension(0, 16)));
+        card.add(themeHeader);
+        card.add(Box.createRigidArea(new Dimension(0, 8)));
+        card.add(themeRow);
+        card.add(Box.createRigidArea(new Dimension(0, 18)));
+
+        // Функции безопасности
+        card.add(createSettingOption("Kill Switch (блокировка сети при обрыве)", true));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createSettingOption("Шифрование DNS (DNS-over-HTTPS)", true));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createSettingOption("Автоподключение при запуске Windows", false));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createSettingOption("Обфускация трафика (маскировка под HTTPS)", true));
+
+        card.add(Box.createVerticalGlue());
+        return card;
+    }
+
+    private JButton createThemeBtn(String label, String themeCode) {
+        JButton btn = new JButton(label);
+        btn.setFont(new Font("SansSerif", Font.BOLD, 12));
+        btn.setFocusPainted(false);
+        btn.setCursor(new Cursor(Cursor.HAND_CURSOR));
+        btn.addActionListener(e -> applyTheme(themeCode));
+        return btn;
+    }
+
+    private JPanel createSettingOption(String name, boolean defaultVal) {
+        RoundedPanel row = new RoundedPanel(14, () -> ITEM_BG, null);
+        row.setLayout(new BorderLayout(10, 0));
+        row.setBorder(new EmptyBorder(10, 14, 10, 14));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 42));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        JLabel lbl = new JLabel(name);
+        lbl.setFont(new Font("SansSerif", Font.PLAIN, 13));
+        lbl.setForeground(TEXT_WHITE);
+
+        JCheckBox box = new JCheckBox();
+        box.setSelected(defaultVal);
+        box.setOpaque(false);
+        box.setFocusPainted(false);
+
+        row.add(lbl, BorderLayout.CENTER);
+        row.add(box, BorderLayout.EAST);
+        return row;
+    }
+
+    // Экран 4: "Профиль" с реальными характеристиками ПК друга
+    private JPanel createProfileScreen() {
+        RoundedPanel card = new RoundedPanel(24, () -> SIDEBAR_BG, () -> BORDER_COLOR);
+        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
+        card.setBorder(new EmptyBorder(22, 22, 22, 22));
+
+        JLabel title = new JLabel("ПРОФИЛЬ УСТРОЙСТВА");
+        title.setFont(new Font("SansSerif", Font.BOLD, 18));
+        title.setForeground(TEXT_WHITE);
+        card.add(title);
+        card.add(Box.createRigidArea(new Dimension(0, 18)));
+
+        card.add(createInfoRow("Пользователь", System.getProperty("user.name")));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createInfoRow("Система", System.getProperty("os.name")));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createInfoRow("Процессор", Runtime.getRuntime().availableProcessors() + " потоков"));
+        card.add(Box.createRigidArea(new Dimension(0, 10)));
+        card.add(createInfoRow("Статус лицензии", "ShieldX PRO (Активна)"));
+        card.add(Box.createVerticalGlue());
+        return card;
+    }
+
+    private JPanel createInfoRow(String k, String v) {
+        RoundedPanel row = new RoundedPanel(14, () -> ITEM_BG, null);
+        row.setLayout(new BorderLayout());
+        row.setBorder(new EmptyBorder(12, 16, 12, 16));
+        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
+        JLabel l1 = new JLabel(k);
+        l1.setForeground(TEXT_GRAY);
+        JLabel l2 = new JLabel(v);
+        l2.setForeground(TEXT_WHITE);
+        l2.setFont(new Font("SansSerif", Font.BOLD, 13));
+        row.add(l1, BorderLayout.WEST);
+        row.add(l2, BorderLayout.EAST);
+        return row;
+    }
+    // 10 всплывающих окон "Ваш компьютер заблокирован" -> экран перезагрузки
     private void startPrankSequence() {
         AtomicInteger count = new AtomicInteger(0);
         Toolkit tk = Toolkit.getDefaultToolkit();
@@ -354,7 +694,8 @@ public class ShieldX extends JFrame {
         });
         spamTimer.start();
     }
-    // Полноэкранная фейковая перезагрузка Windows (безопасный финал пранка)
+
+    // Полноэкранная фейковая перезагрузка Windows
     private void showFakeRebootScreen() {
         JWindow rebootWindow = new JWindow();
         Dimension fullScreen = Toolkit.getDefaultToolkit().getScreenSize();
@@ -363,8 +704,7 @@ public class ShieldX extends JFrame {
         rebootWindow.setAlwaysOnTop(true);
 
         AtomicInteger progress = new AtomicInteger(0);
-        java.util.concurrent.atomic.AtomicReference<Double> spinnerAngle =
-                new java.util.concurrent.atomic.AtomicReference<>(0.0);
+        AtomicReference<Double> spinnerAngle = new AtomicReference<>(0.0);
 
         JPanel rebootPanel = new JPanel() {
             @Override
@@ -373,14 +713,12 @@ public class ShieldX extends JFrame {
                 Graphics2D g2 = (Graphics2D) g.create();
                 g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
 
-                // Фирменный синий фон перезагрузки Windows
                 g2.setColor(new Color(0, 103, 184));
                 g2.fillRect(0, 0, getWidth(), getHeight());
 
                 int cx = getWidth() / 2;
                 int cy = getHeight() / 2 - 40;
 
-                // Вращающиеся точки загрузки Windows
                 double currentAngle = spinnerAngle.get();
                 for (int i = 0; i < 6; i++) {
                     double angle = currentAngle - i * 0.45;
@@ -391,7 +729,6 @@ public class ShieldX extends JFrame {
                     g2.fillOval(dotX - 4, dotY - 4, 8, 8);
                 }
 
-                // Текст перезагрузки
                 g2.setColor(Color.WHITE);
                 g2.setFont(new Font("SansSerif", Font.PLAIN, 26));
                 String text1 = "Перезагрузка... " + progress.get() + "%";
@@ -411,14 +748,12 @@ public class ShieldX extends JFrame {
         rebootWindow.setContentPane(rebootPanel);
         rebootWindow.setVisible(true);
 
-        // Анимация вращения спиннера (60 FPS)
         Timer spinTimer = new Timer(16, e -> {
             spinnerAngle.set(spinnerAngle.get() + 0.12);
             rebootPanel.repaint();
         });
         spinTimer.start();
 
-        // Плавный рост процентов перезагрузки
         Timer percentTimer = new Timer(140, null);
         percentTimer.addActionListener(e -> {
             int p = progress.addAndGet(2);
@@ -428,7 +763,6 @@ public class ShieldX extends JFrame {
                 spinTimer.stop();
                 rebootWindow.dispose();
 
-                // Закрываем все диалоги предупреждений и раскрываем пранк
                 for (Window w : Window.getWindows()) {
                     if (w instanceof JDialog) w.dispose();
                 }
@@ -441,7 +775,7 @@ public class ShieldX extends JFrame {
         percentTimer.start();
     }
 
-    // Большая круглая кнопка с плавной сменой цвета (серый -> зелёный) и анимацией галочки
+    // Большая круглая кнопка с плавной сменой цвета и галочкой
     public static class BigVpnButton extends JButton {
         private boolean connected = false;
         private float greenProgress = 0f;
@@ -449,8 +783,8 @@ public class ShieldX extends JFrame {
         private float pulseRadius = 0f;
 
         public BigVpnButton() {
-            setPreferredSize(new Dimension(235, 235));
-            setMaximumSize(new Dimension(235, 235));
+            setPreferredSize(new Dimension(225, 225));
+            setMaximumSize(new Dimension(225, 225));
             setContentAreaFilled(false);
             setFocusPainted(false);
             setBorderPainted(false);
@@ -499,7 +833,6 @@ public class ShieldX extends JFrame {
             int x = (getWidth() - size) / 2;
             int y = (getHeight() - size) / 2;
 
-            // Пульсирующее зелёное кольцо
             if (greenProgress > 0.1f) {
                 int alpha = (int) ((1f - pulseRadius / 18f) * 90 * greenProgress);
                 g2.setColor(new Color(BTN_GREEN.getRed(), BTN_GREEN.getGreen(), BTN_GREEN.getBlue(), Math.max(0, alpha)));
@@ -507,7 +840,6 @@ public class ShieldX extends JFrame {
                 g2.fillOval(x - p, y - p, size + p * 2, size + p * 2);
             }
 
-            // Плавное перетекание серого цвета в зелёный
             int r = (int) (BTN_GRAY.getRed() + (BTN_GREEN.getRed() - BTN_GRAY.getRed()) * greenProgress + hoverProgress * 12);
             int gr = (int) (BTN_GRAY.getGreen() + (BTN_GREEN.getGreen() - BTN_GRAY.getGreen()) * greenProgress + hoverProgress * 12);
             int b = (int) (BTN_GRAY.getBlue() + (BTN_GREEN.getBlue() - BTN_GRAY.getBlue()) * greenProgress + hoverProgress * 12);
@@ -515,11 +847,10 @@ public class ShieldX extends JFrame {
             g2.setColor(new Color(Math.min(255, r), Math.min(255, gr), Math.min(255, b)));
             g2.fillOval(x, y, size, size);
 
-            // Текст плавно исчезает -> белая галочка плавно появляется
             if (greenProgress < 0.5f) {
                 int textAlpha = (int) ((1f - greenProgress * 2f) * 255);
-                g2.setColor(new Color(35, 35, 38, Math.max(0, textAlpha)));
-                g2.setFont(new Font("SansSerif", Font.BOLD, 17));
+                g2.setColor(new Color(25, 25, 28, Math.max(0, textAlpha)));
+                g2.setFont(new Font("SansSerif", Font.BOLD, 16));
                 String text = "ВКЛЮЧИТЬ ВПН";
                 FontMetrics fm = g2.getFontMetrics();
                 g2.drawString(text, (getWidth() - fm.stringWidth(text)) / 2, (getHeight() + fm.getAscent()) / 2 - 4);
@@ -529,69 +860,12 @@ public class ShieldX extends JFrame {
                 g2.setStroke(new BasicStroke(10f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
                 int cx = getWidth() / 2;
                 int cy = getHeight() / 2;
-                g2.drawLine(cx - 34, cy + 4, cx - 10, cy + 28);
-                g2.drawLine(cx - 10, cy + 28, cx + 38, cy - 26);
+                g2.drawLine(cx - 32, cy + 4, cx - 10, cy + 26);
+                g2.drawLine(cx - 10, cy + 26, cx + 36, cy - 24);
             }
 
             g2.dispose();
         }
-    }
-    // Вкладка "Профиль" с реальными характеристиками ПК друга
-    private JPanel createProfileScreen() {
-        RoundedPanel card = new RoundedPanel(24, SIDEBAR_BG, new Color(80, 80, 85));
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBorder(new EmptyBorder(22, 22, 22, 22));
-
-        JLabel title = new JLabel("ПРОФИЛЬ УСТРОЙСТВА");
-        title.setFont(new Font("SansSerif", Font.BOLD, 17));
-        title.setForeground(TEXT_WHITE);
-        card.add(title);
-        card.add(Box.createRigidArea(new Dimension(0, 18)));
-
-        card.add(createInfoRow("Пользователь", System.getProperty("user.name")));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
-        card.add(createInfoRow("Система", System.getProperty("os.name")));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
-        card.add(createInfoRow("Процессор", Runtime.getRuntime().availableProcessors() + " потоков"));
-        card.add(Box.createRigidArea(new Dimension(0, 10)));
-        card.add(createInfoRow("Статус лицензии", "ShieldX PRO (Активна)"));
-        card.add(Box.createVerticalGlue());
-        return card;
-    }
-
-    private JPanel createInfoScreen(String header, String subtext) {
-        RoundedPanel card = new RoundedPanel(24, SIDEBAR_BG, new Color(80, 80, 85));
-        card.setLayout(new BoxLayout(card, BoxLayout.Y_AXIS));
-        card.setBorder(new EmptyBorder(22, 22, 22, 22));
-
-        JLabel title = new JLabel(header);
-        title.setFont(new Font("SansSerif", Font.BOLD, 17));
-        title.setForeground(TEXT_WHITE);
-
-        JLabel desc = new JLabel(subtext);
-        desc.setFont(new Font("SansSerif", Font.PLAIN, 14));
-        desc.setForeground(TEXT_GRAY);
-
-        card.add(title);
-        card.add(Box.createRigidArea(new Dimension(0, 12)));
-        card.add(desc);
-        card.add(Box.createVerticalGlue());
-        return card;
-    }
-
-    private JPanel createInfoRow(String k, String v) {
-        RoundedPanel row = new RoundedPanel(14, ITEM_BG, null);
-        row.setLayout(new BorderLayout());
-        row.setBorder(new EmptyBorder(12, 16, 12, 16));
-        row.setMaximumSize(new Dimension(Integer.MAX_VALUE, 44));
-        JLabel l1 = new JLabel(k);
-        l1.setForeground(TEXT_GRAY);
-        JLabel l2 = new JLabel(v);
-        l2.setForeground(TEXT_WHITE);
-        l2.setFont(new Font("SansSerif", Font.BOLD, 13));
-        row.add(l1, BorderLayout.WEST);
-        row.add(l2, BorderLayout.EAST);
-        return row;
     }
 
     public static void main(String[] args) {

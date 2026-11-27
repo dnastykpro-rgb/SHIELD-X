@@ -1,0 +1,42 @@
+name: Build ShieldX
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - name: Скачивание кода
+        uses: actions/checkout@v4
+
+      - name: Установка Java 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Компиляция ShieldX.java в .jar
+        run: |
+          mkdir build
+          javac -encoding UTF-8 -d build ShieldX.java
+          echo "Main-Class: ShieldX" > build/MANIFEST.MF
+          jar cfm ShieldX.jar build/MANIFEST.MF -C build .
+
+      - name: Упаковка в Windows .exe (jpackage)
+        run: |
+          mkdir input
+          copy ShieldX.jar input\
+          jpackage --input input --name ShieldX --main-jar ShieldX.jar --main-class ShieldX --type app-image --dest release
+          Compress-Archive -Path release\ShieldX -DestinationPath ShieldX-Windows.zip
+
+      - name: Загрузка готовых файлов
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShieldX-Release
+          path: |
+            ShieldX.jar
+            ShieldX-Windows.zip

@@ -430,16 +430,16 @@ public class ShieldX extends JFrame {
         List<LocationToggleButton> locButtons = new ArrayList<>();
         AtomicReference<String> selectedIp = new AtomicReference<>("185.220.101.42");
 
-        String[][] locations = {
-            {"🇳🇱 Нидерланды (Амстердам)", "185.220.101.42"},
-            {"🇩🇪 Германия (Франкфурт)", "91.214.124.88"},
-            {"🇫🇮 Финляндия (Хельсинки)", "95.216.144.19"},
-            {"🇺🇸 США (Нью-Йорк)", "104.244.42.129"}
-        };
+            List<List<String>> locations = List.of(
+            List.of("🇳🇱 Нидерланды (Амстердам)", "185.220.101.42"),
+            List.of("🇩🇪 Германия (Франкфурт)", "91.214.124.88"),
+            List.of("🇫🇮 Финляндия (Хельсинки)", "95.216.144.19"),
+            List.of("🇺🇸 США (Нью-Йорк)", "104.244.42.129")
+        );
 
-        for (int i = 0; i < locations.length; i++) {
-            String name = locations[i];
-            String ip = locations[i];
+        for (int i = 0; i < locations.size(); i++) {
+            String name = locations.get(i).get(0);
+            String ip = locations.get(i).get(1);
             LocationToggleButton locBtn = new LocationToggleButton(name, i == 0);
             locButtons.add(locBtn);
 
